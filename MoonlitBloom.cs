@@ -1,11 +1,11 @@
 ﻿// MOONLIT BLOOM   |   LOVE ME   |   1080 x 1920   |   30 fps
-// Compilar no Prompt de Comando do Windows
+// Build in Windows Command Prompt. Embedding this file lets the film draw its own code.
 // "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /optimize+ /platform:x64 /resource:MoonlitBloom.cs,MoonlitBloom.cs MoonlitBloom.cs
-// MoonlitBloom.exe --clip "audio.mp3"   usa 20 s do arquivo local a partir de 102,05 s
-// MoonlitBloom.exe --silent             exporta sem áudio
-// MoonlitBloom.exe 7 17.7 19            salva PNGs em segundos
-// O MP4 requer FFmpeg com libx264 no PATH ou nesta pasta.
-// A exportação substitui MoonlitBloom.mp4. Nenhuma música está embutida no código.
+// MoonlitBloom.exe --clip "audio.mp3"   use 20 seconds of local audio starting at 102.05 s
+// MoonlitBloom.exe --silent             render without audio
+// MoonlitBloom.exe 7 17.7 19            save a PNG at each timestamp in seconds
+// MP4 export requires FFmpeg with libx264 in this folder or on PATH.
+// Export overwrites MoonlitBloom.mp4. The soundtrack is separate from the source.
 
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -251,7 +251,7 @@ sealed class MoonlitBloom {
         shore=Project(new Vec(540,1320,0)).y;
     }
 
-    // Projeção em perspectiva. O terceiro componente guarda a escala local.
+    // Return screen coordinates in x and y. Keep the perspective scale in z for sizing glyphs.
     Vec Project(Vec p){
         double x=p.x-540;
         double scale=1800/(focus-p.z*ca+x*sa);
@@ -259,6 +259,7 @@ sealed class MoonlitBloom {
             646+(p.y-targetY)*scale,scale);
     }
     Vec Wind(Vec p){
+        // Squaring the height keeps the roots still while the tips catch the gust.
         double h=Sat((1180-p.y)/680);
         double a=t*2.1+p.x*.005+p.z*.003+p.y*.006;
         double bend=h*h*(2.7*S(a)+gust*(17+6*S(1.68*a)));
@@ -296,6 +297,7 @@ sealed class MoonlitBloom {
         Render(Math.Floor(seconds*30)/30);
         output.Save("p"+at+".png",ImageFormat.Png);
     }
+    // Pipe raw frames straight to FFmpeg so only one output frame needs to be buffered.
     void Film(string clip){
         string path="ffmpeg.exe";
         string track = clip==null ? "-an " :
@@ -325,6 +327,9 @@ sealed class MoonlitBloom {
         scene.output.Dispose();
     }
 
+    // ReadSource uses everything from Branch up to Dot as the film's alphabet.
+    // Even the Portuguese comment in Grow contributes glyphs to the original frames.
+    // It describes the main limbs as curves in world space. Each Limb point is (x, y, z, radius).
     struct Branch {
         public Vec a, b;
         public double r, q, phase;
@@ -516,6 +521,8 @@ sealed class MoonlitBloom {
     const int bw = W/4, bh = H/4;
     int[] bloom = new int[bw*bh*3], temp = new int[bw*bh*3];
 
+    // Rasterize each printable character once. Stamp rotates and scales the cached
+    // dots around the glyph's center, keeping the antialiased edges as opacity values.
     void BuildFont() {
         using(var tile = new Bitmap(16, 20))
         using(var g = Graphics.FromImage(tile))
@@ -674,6 +681,7 @@ sealed class MoonlitBloom {
             }
         }
     }
+    // Blur the bright pixels at quarter resolution so the glow spreads beyond each glyph.
     void Halo() {
         Array.Clear(bloom, 0, bloom.Length);
         Parallel.For(0, bh, j=>{
@@ -727,7 +735,7 @@ sealed class MoonlitBloom {
         Oval((ax + bx)/2, (ay + by)/2, l*.54, radius, dx/l, dy/l, c, 1);
     }
     void Wing(double x, double y, double r, double phase, int side, double bank, int white, int gray) {
-        // O pulso fica atrás do cotovelo durante a subida.
+        // Let the wrist trail the elbow on the upstroke.
         double beat = S(phase);
         double sweep = .84*beat + side*bank;
         double hinge = .92*S(phase - .66) + side*bank;
@@ -758,7 +766,7 @@ sealed class MoonlitBloom {
         double shade = Ease(277, 120, Math.Sqrt(Sq(x - 389) + Sq(y - 171)));
         int cream = Mix(0xffe4bf, 0x958ba0, shade), shadow = Mix(0x706579, 0x2a3145, shade), ink = 0x101a2a;
         Wing(x, y, r, phase, -1, bank, 0x9d9197, 0x3a3c50);
-        // Cauda, pernas esticadas para trás e pescoço longo.
+        // The outstretched legs and long neck keep the crane recognizable in silhouette.
         Plume(x + 20*r, y + 3*r, x + 129*r, y + 11*r, 1.74*r, ink);
         Plume(x + 16*r, y + 5*r, x + 117*r, y + 17*r, 1.4*r, ink);
         Plume(x + 11*r, y, x + 71*r, y + 4*r, 8*r, ink);
@@ -874,7 +882,8 @@ sealed class MoonlitBloom {
         }
     }
 
-    // Posição, ângulo e comprimento aparente ao longo da queda.
+    // Leaf keyframes store scene time, x, y, angle, apparent length and roll.
+    // SceneTime maps the final keyframe at 16 to the impact at 15 seconds of film.
     readonly double[, ] path = {
         {11.85, 845, 572, -.72, 32, .3},
         {12.32, 856, 582, -.6, 48, .5},
@@ -887,6 +896,8 @@ sealed class MoonlitBloom {
         {15.82, 609, 686, -3.01, 143, 6.72},
         {16.00, 570, 814, -3.43, 127, 6.96}
     };
+    // Estimate tangents from neighboring keyframes, accounting for uneven time gaps.
+    // Cubic Hermite interpolation then carries the leaf smoothly through each pose.
     double Curve(int c) {
         int i = 0, n = path.GetLength(0) - 1;
         while (i<n - 1 && path[i + 1, 0]<t)i++;
@@ -910,7 +921,7 @@ sealed class MoonlitBloom {
         Blade(x, y, length, angle, roll, tiltY, alpha, false);
     }
 
-    // Lâmina curva com uma nervura central e veios laterais.
+    // Bend the leaf around its central vein and draw the smaller veins across the blade.
     void Blade(double x, double y, double length, double angle,
                double roll, double pitch, double alpha, bool mirror) {
         if (alpha < .03)return;
@@ -970,11 +981,11 @@ sealed class MoonlitBloom {
     double WaterY(double d) { return bankY + d*zoom*tilt; }
 
     void ReflectLake() {
-        // A câmera desce até a margem e se inclina sobre o lago.
+        // Keep the previous view in bank so the lake can sample it as the camera tilts.
         int[] old = bank; bank = pixels; pixels = old;
         Array.Clear(pixels, 0, pixels.Length);
         if (bankY > 0)MoveBank();
-        // Transição entre o plano aberto e a água em primeiro plano.
+        // Save the wide shot for a short crossfade into the close-up reflection.
         if (t < 13.54) {
             Lake();
             Array.Copy(pixels, intro, pixels.Length);
@@ -1011,7 +1022,7 @@ sealed class MoonlitBloom {
         }
     }
 
-    // A inclinação local da superfície desvia os raios refletidos.
+    // A passing ripple shifts where each reflection samples the scene.
     double Swell(double r) {
         if (waterTime <= 0)return 0;
         double front = Radius(waterTime);
@@ -1054,6 +1065,8 @@ sealed class MoonlitBloom {
                 if (y<bankY)continue;
                 int id = 154*j + i;
                 double seed = Hash(id + 23);
+                // Undo the camera transform so the ripple stays centered on the impact
+                // even as the camera moves and the projected circle becomes an ellipse.
                 double u = axis+(x - 540)/zoom;
                 double d = (y - bankY)/(zoom*tilt);
                 double dx = u - HitX, dy = d - HitD;
@@ -1133,7 +1146,7 @@ sealed class MoonlitBloom {
         }
     }
     void Droplets(double x, double y) {
-        // Pequenas marolas acompanham a deriva da folha.
+        // Small ripples follow the leaf as it drifts away from the impact point.
         for (int j = 0; j < 3; j++) {
             double a = waterTime - 1.16 - j*.98;
             if (a < 0||a > 2.16)continue;
@@ -1147,7 +1160,7 @@ sealed class MoonlitBloom {
                       0x8ecddd, k*Sq(S(p + .49)));
             }
         }
-        // Gotas pequenas sobem no impacto e voltam à superfície.
+        // Droplets arc back to the surface after the splash.
         for (int i = 0; i < 24; i++) {
             double speed = 160 + 320*Hash(i + 382);
             double age = waterTime - i*.003;
@@ -1163,6 +1176,8 @@ sealed class MoonlitBloom {
     string[] lines;
     int count;
     string source;
+    // The editor needs the original line breaks and indentation. The scene uses a
+    // second version with whitespace removed so every index yields a visible glyph.
     void ReadSource(){
         Stream data = typeof(MoonlitBloom).Assembly.GetManifestResourceStream("MoonlitBloom.cs");
         if(data==null)data=File.OpenRead(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"MoonlitBloom.cs"));
@@ -1202,13 +1217,13 @@ sealed class MoonlitBloom {
     double clock;
     const double LoveAt=18.0, MeAt=18.40;
     const double MoonX=412, MoonY=818, MoonR=108;
-    // Velocidade da câmera em relação aos ataques do coro.
+    // Retime the scene to the chorus. The editor and final lettering still use film time.
     double SceneTime(double seconds){
         if(seconds<11.85)return seconds;
         if(seconds<=15.0)return L(11.85,16,(seconds-11.85)/3.15);
         return 16+(seconds-15)*1.12;
     }
-    // Painel desenhado em C#. As linhas e os números vêm deste arquivo.
+    // Draw the editor from scratch using the source lines and their actual line numbers.
     static Color Ink(int c) { return Color.FromArgb(255,Color.FromArgb(c)); }
     static void Box(Graphics g,int c,float x,float y,float w,float h,float r=0) {
         using(var b=new SolidBrush(Ink(c))){
@@ -1247,7 +1262,7 @@ sealed class MoonlitBloom {
     }
     void Toolbar(Graphics g) {
         Box(g,0x191b20,0,0,W,78);
-        // Monograma do projeto e aba de arquivo ativa.
+        // Project monogram and active file tab.
         Polygon(g,0xf32770,22,25,38,10,75,23,64,61,31,67);
         Polygon(g,0xff823e,22,25,38,10,49,30,27,51);
         Polygon(g,0x9955f7,26,48,75,23,67,58,31,67);
@@ -1263,7 +1278,7 @@ sealed class MoonlitBloom {
             Draw(g,label,"MoonlitBloom.cs",171,19,0xe0e3eb,1);
         Stroke(g,0x93969e,2,401,32,414,45);
         Stroke(g,0x93969e,2,401,45,414,32);
-        // Configuração de execução.
+        // Run configuration.
         using(var label=new Font("Segoe UI",23,GraphicsUnit.Pixel))
             Draw(g,label,"MoonlitBloom",610,22,0xc6c9d0,1);
         Stroke(g,0xa6abb5,2.4f,777,36,784,43,791,36);
@@ -1349,8 +1364,8 @@ sealed class MoonlitBloom {
         }
     }
 
-    // A rolagem acompanha a linha em foco. A cor do texto permanece
-    // estável para que seja possível ler também as linhas vizinhas.
+    // Freeze the scroll just before the wind lifts the letters. WindLetters uses
+    // the same row and column spacing to start each glyph at its on-screen position.
     void DrawCode(){
         double line=FocusAt(Math.Min(clock,Freeze));
         int active=(int)Math.Floor(line+.5);
@@ -1413,10 +1428,12 @@ sealed class MoonlitBloom {
             }else using(var surface=Graphics.FromImage(output))surface.DrawImageUnscaled(panel,0,Scene);
         }
     }
-    // A inclinação da câmera estende o lago até a borda inferior.
+    // Offset the leaf as the lake expands into the space left by the editor.
     double Drop(){
         return 239*Ease(12.8,15.32,clock)*Ease(17.4,15.93,clock);
     }
+    // Both Dissolve and WindLetters use this timestamp to hand each glyph
+    // from the fading editor to the moving scene as the gust crosses the panel.
     double Release(double x,double y){
         return 12.46+.57*x/W+.33*(H-y)/(H-Scene)+.08*S(y*.018+x*.012);
     }
@@ -1460,7 +1477,7 @@ sealed class MoonlitBloom {
         }
     }
 
-    // Separa o texto do restante da interface durante a rajada.
+    // Fade the panel first, then release the brighter text pixels into the wind.
     void Dissolve(Bitmap pane){
         var area=new Rectangle(0,0,W,H-Scene);
         var data=pane.LockBits(area,ImageLockMode.ReadOnly,PixelFormat.Format32bppRgb);
@@ -1500,13 +1517,15 @@ sealed class MoonlitBloom {
     }
     readonly List<PointOfLight> lettering=new List<PointOfLight>();
     void PrepareLetters(){
-        // A própria lua ocupa a segunda posição da primeira linha.
+        // Leave the second letter open for the moon.
         Letter("L",190,MoonY,175,202,0);
         Letter("V",648,MoonY,208,202,0);
         Letter("E",875,MoonY,174,202,0);
         Letter("M",414,1092,244,202,1);
         Letter("E",687,1092,174,202,1);
     }
+    // Sample a font outline in 4 by 5 pixel cells. Coverage controls the brightness
+    // of the ASCII character that will occupy each cell.
     void Letter(string ch,double x,double y,float width,float height,int group){
         using(var mask=new Bitmap(300,240))
         using(var g=Graphics.FromImage(mask))
@@ -1543,7 +1562,7 @@ sealed class MoonlitBloom {
         double cy=clock<17.4?WaterY(shore-162):MoonY;
         double radius=clock<17.4?120*zoom:MoonR;
         double aspect=clock<17.4?tilt:1;
-        // A ondulação se desfaz sem interromper o movimento da câmera.
+        // Keep pushing in as the last ripples settle.
         double zoomIn=1+.054*Ease(17.8,20.6,clock);
         cx=540+(cx-540)*zoomIn;
         cy=960+(cy-960)*zoomIn;
