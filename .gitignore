@@ -1,0 +1,10 @@
+/.vs/
+/bin/
+/obj/
+*.exe
+*.pdb
+*.mp4
+*.mp3
+*.wav
+*.m4a
+/p*.png
